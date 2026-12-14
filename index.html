@@ -4,22 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1F3A32">
-<meta http-equiv="Cache-Control" content="no-cache">
+<meta name="color-scheme" content="light">
 <title>肌肤陪伴 · 每日打卡</title>
-<link rel="preconnect" href="https://miaoda.feishu.cn">
-<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<meta name="description" content="艾赛萝拉门店的护肤打卡小工具：早晚流程、周期记录、面膜加餐，一屏看明白。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="肌肤陪伴 · 每日打卡">
+<meta property="og:description" content="早晚流程、周期记录、面膜加餐，一屏看明白。">
+<meta property="og:image" content="assets/icon-512.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="肌肤陪伴">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="preconnect" href="https://miaoda.feishu.cn" crossorigin>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@600&family=Noto+Sans+SC:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="phone">
-  <div id="app"></div>
-  <nav class="tabbar" id="tabbar"></nav>
+  <main id="app"></main>
+  <nav class="tabbar" id="tabbar" aria-label="主导航"></nav>
 </div>
-<div class="toast" id="toast"></div>
-<div class="sheet-root" id="sheet-root"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sheet-root" id="sheet-root" aria-hidden="true"></div>
+<noscript><p style="padding:40px 20px;text-align:center">这个页面需要开启 JavaScript 才能使用。</p></noscript>
 
-<script src="app-part1.js"></script>
-<script src="app-part2.js"></script>
-<script src="app-part3.js?v=3"></script>
+<script>
+window.addEventListener('error', function(){
+  var el = document.getElementById('app');
+  if (el && !el.firstChild) {
+    el.innerHTML = '<p style="padding:48px 24px;text-align:center;line-height:1.8">页面没加载全，请刷新一次。<br><span style="font-size:13px;color:#5F6B63">如果反复出现，把网络切一下再试。</span></p>';
+  }
+});
+</script>
+<script src="app-part1.js?v=5"></script>
+<script src="app-part2.js?v=5"></script>
+<script src="app-part3.js?v=5"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  });
+}
+</script>
 </body>
 </html>

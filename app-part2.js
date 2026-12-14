@@ -68,6 +68,7 @@ function viewToday(){
   h +=   '<header class="card-hd"><span class="tag">每日提醒</span><span class="hd-note">点时间可调</span></header>';
   h +=   remindRow('am', '早间提醒', '开始早间的流程');
   h +=   remindRow('pm', '晚间提醒', '别忘晚间修护');
+  h +=   '<button class="btn-line btn-wide" type="button" data-act="ics">导出日历提醒（.ics）</button>';
   h += '</section>';
 
   h += '<p class="foot-note">原型演示 · 打卡记录存在本机浏览器<br>产品信息来自门店清单</p>';
@@ -121,7 +122,8 @@ function emptyToday(){
   h += '<div class="deck"><section class="card empty">';
   h += '<h3>还没有选择产品</h3>';
   h += '<p>去「方案」里勾选你手上有的产品，<br>早晚步骤会自动排好顺序。</p>';
-  h += '<button class="btn-line" data-act="goto-plan">去选择产品</button>';
+  h += '<button class="btn-primary btn-wide" type="button" data-act="goto-plan">去选择产品</button>';
+  h += '<button class="btn-line btn-wide" type="button" data-act="seed-demo">先看看示例数据</button>';
   h += '</section></div>';
   return h;
 }
@@ -157,8 +159,8 @@ function viewPlan(){
     list.forEach(function(p){
       const on = !!state.pick[p.id];
       const t = state.pick[p.id];
-      h += '<div class="item' + (on ? ' on' : '') + '" data-toggle="' + p.id + '">';
-      h +=   '<div class="item-row">';
+      h += '<div class="item' + (on ? ' on' : '') + '" data-pid="' + p.id + '">';
+      h +=   '<button class="item-row" type="button" data-toggle="' + p.id + '" aria-pressed="' + (on ? 'true' : 'false') + '">';
       h +=     '<span class="thumb" style="--tone:' + p.tone + ';--ink2:' + p.ink + '">' + (BOTTLE[p.shape] || '') + '</span>';
       h +=     '<span class="item-main">';
       h +=       '<span class="item-top"><span class="item-name">' + p.name + '</span></span>';
@@ -166,7 +168,7 @@ function viewPlan(){
       h +=       '<span class="item-desc">' + p.desc + '</span>';
       h +=     '</span>';
       h +=     '<span class="tick"></span>';
-      h +=   '</div>';
+      h +=   '</button>';
       if (on){
         h += '<div class="slots">';
         if (p.slot === 'weekly'){
@@ -203,7 +205,12 @@ function viewLog(){
   const st = streak();
   const fc = fullCount();
   const elapsed = dayIndex() + 1;
-  const rate = perDay ? Math.min(100, Math.round(totDone() / (elapsed * perDay) * 100)) : 0;
+  let denom = 0;
+  for (const k in state.checks){
+    const r = state.checks[k];
+    denom += (r.totM || 0) + (r.totN || 0);
+  }
+  const rate = denom ? Math.min(100, Math.round(totDone() / denom * 100)) : 0;
 
   let h = '';
   h += '<header class="topbar"><span class="brand-d">' + CONSUMER.store.split(' · ')[0] + '</span><span class="topbar-date">' + fmtDateCn(new Date()) + '</span></header>';
@@ -258,6 +265,16 @@ function viewLog(){
     h += '<div class="mile' + (on ? ' on' : '') + '"><b>' + m + ' 天</b><span>' + (on ? '已达成' : '未解锁') + '</span></div>';
   });
   h += '</div></section>';
+
+  h += '<section class="card">';
+  h += '<header class="card-hd"><span class="tag">数据</span><span class="hd-note">只存在这台设备</span></header>';
+  h += '<div class="data-acts">';
+  h += '<button class="btn-line" type="button" data-act="export">导出备份</button>';
+  h += '<button class="btn-line" type="button" data-act="import">导入备份</button>';
+  h += '<button class="btn-line" type="button" data-act="seed-demo">载入示例</button>';
+  h += '</div>';
+  h += '<p class="hint">换手机或清理浏览器会丢，建议每周导出一次；导入会覆盖当前记录。</p>';
+  h += '</section>';
 
   h += '<p class="foot-note">打卡数据保存在本机浏览器<br>更换产品后，历史记录按当时步骤计算</p>';
   h += '</div>';
@@ -328,6 +345,8 @@ function toggleStep(id){
 
   save();
   render();
+  const again = document.querySelector('[data-step="' + id + '"]');
+  if (again) again.focus({ preventScroll: true });
   if (!wasFull && isFull(state.checks[k])){
     toast('今天全部完成，连续第 ' + streak() + ' 天');
   }
@@ -341,6 +360,9 @@ function togglePick(id){
   }
   save();
   render();
+  /* 重绘后把焦点还给刚点的那一行，键盘操作不会掉位置 */
+  const again = document.querySelector('[data-toggle="' + id + '"]');
+  if (again) again.focus({ preventScroll: true });
 }
 
 function setSlot(id, slot){
@@ -370,6 +392,29 @@ function switchView(v){
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function pickImportFile(){
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'application/json,.json';
+  inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.addEventListener('change', function(){
+    const file = inp.files && inp.files[0];
+    if (!file){ inp.remove(); return; }
+    const fr = new FileReader();
+    fr.onload = function(){
+      importData(String(fr.result), function(ok){
+        inp.remove();
+        if (ok){ render(); toast('备份已导入'); }
+        else { toast('这个文件读不出来，换一个试试'); }
+      });
+    };
+    fr.onerror = function(){ inp.remove(); toast('文件读取失败'); };
+    fr.readAsText(file);
+  });
+  inp.click();
+}
+
 document.addEventListener('click', function(e){
   const tab = e.target.closest('.tab');
   if (tab){ switchView(tab.dataset.v); return; }
@@ -379,8 +424,8 @@ document.addEventListener('click', function(e){
 
   const slotBtn = e.target.closest('[data-slot]');
   if (slotBtn){
-    const host = slotBtn.closest('[data-toggle]');
-    if (host) setSlot(host.dataset.toggle, slotBtn.dataset.slot);
+    const host = slotBtn.closest('.item');
+    if (host) setSlot(host.dataset.pid, slotBtn.dataset.slot);
     return;
   }
 
@@ -417,6 +462,18 @@ document.addEventListener('click', function(e){
     }
   } else if (a === 'goto-plan'){
     switchView('plan');
+  } else if (a === 'ics'){
+    download('jifu-reminder-' + dkey(new Date()) + '.ics', buildICS(), 'text/calendar;charset=utf-8');
+    toast('已导出日历文件，用手机打开就能加提醒');
+  } else if (a === 'export'){
+    exportData();
+    toast('备份已下载');
+  } else if (a === 'import'){
+    pickImportFile();
+  } else if (a === 'seed-demo'){
+    loadDemo();
+    render();
+    toast('已载入 28 天示例数据');
   }
 });
 

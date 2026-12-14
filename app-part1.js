@@ -99,7 +99,7 @@ const GROUP_ORDER = ['清洁','水乳霜','精华原液','冻干粉','面膜','�
 const CONSUMER = { name:'林女士', store:'艾赛萝拉 · 泰安店' };
 const CYCLE_DAYS = 28;
 const START_DATE = '2026-12-01';
-const STORE_KEY = 'eslora_checkin_v3';
+const STORE_KEY = 'eslora_checkin_v4';
 
 const BOTTLE = {
   tube: '<svg viewBox="0 0 40 56"><rect x="13" y="3" width="14" height="5" rx="2.5" fill="currentColor" opacity=".85"/><path d="M10 9h20l-1.4 38a5 5 0 0 1-5 4.6h-7.2a5 5 0 0 1-5-4.6z" fill="#fff" fill-opacity=".55" stroke="currentColor" stroke-width="1.3"/><rect x="15" y="26" width="10" height="8" rx="2" fill="currentColor" opacity=".15"/></svg>',
@@ -118,8 +118,13 @@ const dkey = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.
 const WD = ['周日','周一','周二','周三','周四','周五','周六'];
 const fmtDateCn = d => (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WD[d.getDay()];
 function today0(){ const d = new Date(); d.setHours(0,0,0,0); return d; }
+function cycleStart(){
+  const raw = (state && state.start) || START_DATE;
+  const d = new Date(raw + 'T00:00:00');
+  return isNaN(d.getTime()) ? new Date(START_DATE + 'T00:00:00') : d;
+}
 function dayIndex(){
-  const s = new Date(START_DATE + 'T00:00:00');
+  const s = cycleStart();
   return Math.max(0, Math.round((today0() - s) / 86400000));
 }
 function greet(){
@@ -136,10 +141,30 @@ const byId = id => CATALOG.filter(p => p.id === id)[0];
    ================================================================== */
 function defaultState(){
   return {
-    pick: { c01:'both', c02:'both', c03:'both', c04:'both' },
-    checks: seedHistory(),
+    start: START_DATE,
+    pick: {},
+    checks: {},
     remind: { am:{ on:true, time:'08:00' }, pm:{ on:true, time:'21:00' } }
   };
+}
+
+/* 只给「载入示例」用，正常用户不会凭空多出历史 */
+function demoState(){
+  const s = defaultState();
+  s.pick = { c01:'both', c02:'both', c03:'both', c04:'both' };
+  s.checks = seedHistory();
+  return s;
+}
+
+function normalize(s){
+  if (!s || !s.pick || !s.checks) return null;
+  if (!s.start) s.start = START_DATE;
+  if (!s.remind || s.remind.am === undefined){
+    const oldTime = (s.remind && s.remind.time) ? s.remind.time : '21:00';
+    s.remind = { am:{ on:true, time:'08:00' }, pm:{ on:true, time:oldTime } };
+  }
+  if (!s.user || !s.user.name) s.user = { name: CONSUMER.name, store: CONSUMER.store };
+  return s;
 }
 function seedHistory(){
   const checks = {};
@@ -164,15 +189,8 @@ function load(){
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw){
-      const s = JSON.parse(raw);
-      if (s && s.pick && s.checks){
-        /* 兼容旧版单次提醒的结构 */
-        if (!s.remind || s.remind.am === undefined){
-          const oldTime = (s.remind && s.remind.time) ? s.remind.time : '21:00';
-          s.remind = { am:{ on:true, time:'08:00' }, pm:{ on:true, time:oldTime } };
-        }
-        return s;
-      }
+      const s = normalize(JSON.parse(raw));
+      if (s) return s;
     }
   } catch (e) {}
   return defaultState();
@@ -228,4 +246,78 @@ function weekMask(){
     if (r && r.mask) n += r.mask;
   }
   return n;
+}
+
+/* ==================================================================
+   3.5 数据进出：导出 / 导入 / 日历
+   ================================================================== */
+function download(filename, text, mime){
+  const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
+}
+
+function exportData(){
+  download('jifu-backup-' + dkey(new Date()) + '.json',
+           JSON.stringify(state, null, 2), 'application/json;charset=utf-8');
+}
+
+function importData(text, done){
+  let s = null;
+  try { s = normalize(JSON.parse(text)); } catch (e) { s = null; }
+  if (!s){ done(false); return; }
+  state = s;
+  save();
+  done(true);
+}
+
+function pad4(n){ return ('000' + n).slice(-4); }
+function icsStamp(d){
+  return pad4(d.getUTCFullYear()) + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) +
+         'T' + pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + 'Z';
+}
+
+/* 生成每天两次的日历提醒，导进手机自带日历，比“假推送”靠谱 */
+function buildICS(){
+  const NL = String.fromCharCode(13, 10);
+  const start = cycleStart();
+  const ymd = pad4(start.getFullYear()) + pad2(start.getMonth() + 1) + pad2(start.getDate());
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Eslora//Jifu Peiban//CN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  const defs = [['am', '早间护肤'], ['pm', '晚间修护']];
+  defs.forEach(function(d){
+    const cfg = state.remind && state.remind[d[0]];
+    if (!cfg || !cfg.on) return;
+    const t = (cfg.time || '08:00').replace(':', '');
+    if (!/^[0-9]{4}$/.test(t)) return;
+    lines.push('BEGIN:VEVENT');
+    lines.push('UID:' + d[0] + '-' + ymd + '@jifu-peiban');
+    lines.push('DTSTAMP:' + icsStamp(new Date()));
+    lines.push('DTSTART:' + ymd + 'T' + t + '00');
+    lines.push('DURATION:PT15M');
+    lines.push('RRULE:FREQ=DAILY;COUNT=' + CYCLE_DAYS);
+    lines.push('SUMMARY:' + d[1] + ' · 肌肤陪伴');
+    lines.push('DESCRIPTION:打开肌肤陪伴，勾掉今天的步骤。');
+    lines.push('BEGIN:VALARM');
+    lines.push('TRIGGER:-PT0M');
+    lines.push('ACTION:DISPLAY');
+    lines.push('DESCRIPTION:' + d[1]);
+    lines.push('END:VALARM');
+    lines.push('END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  return lines.join(NL) + NL;
+}
+
+/* ==================================================================
+   3.6 示例数据（只有手动点「载入示例」才会出现）
+   ================================================================== */
+function loadDemo(){
+  state = demoState();
+  save();
 }
